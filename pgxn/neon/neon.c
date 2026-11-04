@@ -525,6 +525,7 @@ _PG_init(void)
 				(errmsg("neon: io_method is not \"sync\", so prefetching is disabled")));
 #endif
 	relsize_hash_init();
+	relperst_hash_init();
 	lfc_init();
 	pg_init_walproposer();
 	init_lwlsncache();
@@ -845,6 +846,7 @@ neon_shmem_request_hook(void)
 	NeonPerfCountersShmemRequest();
 	PagestoreShmemRequest();
 	RelsizeCacheShmemRequest();
+	RelperstCacheShmemRequest();
 	WalproposerShmemRequest();
 	LwLsnCacheShmemRequest();
 }
@@ -870,6 +872,7 @@ neon_shmem_startup_hook(void)
 	}
 	PagestoreShmemInit();
 	RelsizeCacheShmemInit();
+	RelperstCacheShmemInit();
 	WalproposerShmemInit();
 	LwLsnCacheShmemInit();
 
