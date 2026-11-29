@@ -68,3 +68,8 @@ CA list can fix: every client without the interceptor's CA fails, whichever laye
 issuer. The interceptor was identified by the user: Zen, an HTTP proxy on the host, re-signing TLS with its own CA (issuer
 `Zen Personal CA`); it has been stopped. The check that catches it is `hb/tls-preflight.sh`, which names the issuer.
 The image CA lists are not the fix.
+
+Gate 1 result (2026-11-29): PASS. `HB_BUILD_JOBS=2 hb/local.sh compute v17 pg-search-build` from commit bd5d257e0 under the shared lock
+(owner hb-pg19-ready, 23:29:49 to 23:58:17, about 3.7 GB free at the start): tls-preflight 7 of 7 hosts ok, the lindera prefetch ran,
+pg_search 0.26.0 plus our patch built and installed (cargo-pgrx install 848.9 s), image compute-neon-v17:bd5d257e0, exit 0.
+The first attempt (21:40) failed on the host interception above, the second passed once it was stopped.
