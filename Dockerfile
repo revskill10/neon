@@ -56,10 +56,11 @@ COPY --chown=nonroot postgres.mk postgres.mk
 COPY --chown=nonroot scripts/ninstall.sh scripts/ninstall.sh
 
 ENV BUILD_TYPE=release
-# We run Postgres 17 only: it is built in full; the others get their headers only, for the Rust bindings
+# We run Postgres 17 and 19: those are built in full, and 18 too because Peat builds the walproposer library (linked into
+# the safekeeper and compute_ctl) against 18; the others get their headers only, for the Rust bindings
 # (libs/postgres_ffi reads every version's), nothing of them compiled
 RUN set -e \
-    && mold -run make -j $(nproc) -s postgres-install-v17 postgres-headers
+    && mold -run make -j $(nproc) -s postgres-install-v17 postgres-install-v18 postgres-install-v19 postgres-headers
 
 # 2. Prepare cargo-chef recipe
 FROM $REPOSITORY/$IMAGE:$TAG AS plan
@@ -84,6 +85,9 @@ ARG BUILD_TAG
 ARG ADDITIONAL_RUSTFLAGS=""
 ARG IO_ALIGNMENT=512
 ENV CARGO_FEATURES="default"
+# Caps cargo's jobs for a local build on a small machine (hb/local.sh storage); unset, cargo uses every core
+ARG CARGO_BUILD_JOBS=default
+ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 
 # 3. Build cargo dependencies. Note that this step doesn't depend on anything else than
 # `recipe.json`, so the layer can be reused as long as none of the dependencies change.
@@ -126,7 +130,7 @@ RUN  --mount=type=secret,uid=1000,id=SUBZERO_ACCESS_TOKEN \
       --bin neon_local \
       --bin storage_scrubber \
       --locked --release \
-    && mold -run make -j $(nproc) -s POSTGRES_VERSIONS=v17 neon-pg-ext
+    && mold -run make -j $(nproc) -s POSTGRES_VERSIONS="v17 v19" neon-pg-ext
 
 # Assemble the final image
 FROM $BASE_IMAGE_SHA
@@ -169,11 +173,12 @@ COPY --from=build --chown=neon:neon /home/nonroot/target/release/endpoint_storag
 COPY --from=build --chown=neon:neon /home/nonroot/target/release/neon_local          /usr/local/bin
 COPY --from=build --chown=neon:neon /home/nonroot/target/release/storage_scrubber    /usr/local/bin
 COPY --from=build /home/nonroot/pg_install/v17 /usr/local/v17/
+COPY --from=build /home/nonroot/pg_install/v19 /usr/local/v19/
 
 # Deprecated: Old deployment scripts use this tarball which contains all the Postgres binaries.
 # That's obsolete, since all the same files are also present under /usr/local/v*. But to keep the
 # old scripts working for now, create the tarball.
-RUN tar -C /usr/local -cvzf /data/postgres_install.tar.gz v17
+RUN tar -C /usr/local -cvzf /data/postgres_install.tar.gz v17 v19
 
 # By default, pageserver uses `.neon/` working directory in WORKDIR, so create one and fill it with the dummy config.
 # Now, when `docker run ... pageserver` is run, it can start without errors, yet will have some default dummy values.

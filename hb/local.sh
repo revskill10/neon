@@ -83,5 +83,20 @@ case "$command" in
     mkdir -p "$context/vendor/postgres-$v" && git -C "$src/postgres-$v" -c core.autocrlf=false archive "$(git rev-parse "HEAD:vendor/postgres-$v")" | tar -x -C "$context/vendor/postgres-$v"
     docker build ${target:+--target "$target"} --build-arg PG_VERSION="$v" --build-arg EXTENSIONS=hb --build-arg DEBIAN_VERSION=bookworm       --build-arg CARGO_BUILD_JOBS="${HB_BUILD_JOBS:-4}" -t "compute-neon-$v:$commit" -f "$context/compute/compute-node.Dockerfile" "$context"
     echo "compute-neon-$v:$commit" ;;
+  # The storage image (pageserver, safekeeper, storage broker and controller; Postgres 17 and 19 for WAL redo), as the hb
+  # images workflow builds it, from the commit, on our build-tools image; every vendor tree goes in the context (the Rust
+  # bindings read all versions' headers, and walproposer-lib builds against 18). HB_BUILD_JOBS caps cargo's jobs.
+  storage)
+    bash "$(dirname "$0")/tls-preflight.sh" "$image"
+    commit="$(git rev-parse --short=9 HEAD)"; context="$(mktemp -d)"; trap 'rm -rf "$context"' EXIT
+    src="${HB_VENDOR_SRC:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/vendor}"
+    git -c core.autocrlf=false archive HEAD | tar -x -C "$context"
+    for v in v14 v15 v16 v17 v18 v19; do
+      mkdir -p "$context/vendor/postgres-$v" && git -C "$src/postgres-$v" -c core.autocrlf=false archive "$(git rev-parse "HEAD:vendor/postgres-$v")" | tar -x -C "$context/vendor/postgres-$v"
+    done
+    docker build --build-arg REPOSITORY=ghcr.io/revskill10 --build-arg IMAGE=build-tools --build-arg TAG="$tag" \
+      --build-arg DEBIAN_VERSION=bookworm --build-arg GIT_VERSION="$commit" --build-arg BUILD_TAG=hb-local \
+      --build-arg CARGO_BUILD_JOBS="${HB_BUILD_JOBS:-4}" -t "storage-neon:$commit" -f "$context/Dockerfile" "$context"
+    echo "storage-neon:$commit" ;;
   *) sed -n '2,20p' "$0"; exit 1 ;;
 esac
