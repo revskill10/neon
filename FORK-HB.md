@@ -29,3 +29,25 @@ All four hold before any company moves:
 
 Then: add the v19 EXTENSIONS=hb layer (pgvector, pg_search with `--features pg19,unsafe-postgres`, plpgsql_check, pgroll untouched),
 build the image by hand, rebuild each company fresh on it.
+
+## Postgres 19 production-ready: gate log (branch hb/pg19-ready)
+
+Gates in order; each result says the command, the totals and the pins it ran on.
+
+### Gate 1: reliable builds (TLS), 2026-11-29
+
+Cause found by reproducing it, not by retrying. lindera's build scripts (pg_search's Japanese, Korean and Chinese
+dictionaries) download from lindera.dev with `ureq` + rustls, whose roots are webpki-roots (embedded). The server's chain
+(`GTS WE1` to `GTS Root R4`, the latter cross-signed by `GlobalSign Root CA`) fails there with
+`invalid peer certificate: UnknownIssuer`. Run in the build-tools image: a ureq 3.3.0 client (webpki-roots 1.0.12,
+rustls-webpki 0.103.17, the newest) failed 25 of 25 requests to lindera.dev, while the same client got 75 of 75 from
+deb.debian.org, static.rust-lang.org and github.com; curl and OpenSSL in the same image passed 960 of 960 requests to
+all four hosts (also from inside `docker build`, three at once). The image's CA store is current (ca-certificates
+20250419, 148 roots). So the error is the Rust client's root list, not the images' CA roots.
+Fix: `compute/scripts/lindera-prefetch.sh` fetches the three archives with curl (system store), checks pinned SHA-256s,
+and puts them where lindera looks (`LINDERA_BUILD_DICTIONARY_CACHE_DIR`, subdirectory per crate version plus the
+dictionary format version, read from the crate source). Tested: a lindera-ipadic 5.0.1 build with lindera.dev
+blackholed (`--add-host lindera.dev:127.0.0.1`) finishes (28.97 s) from the cache; without it, it fails.
+Not reproduced: the intermittent failures of deb.debian.org and static.rust-lang.org (curl and ureq pass every time).
+If one recurs, capture the exact client error text and the chain with `openssl s_client -showcerts` first.
+Not yet run: a full `docker build` of the pg-search layer with the prefetch step (the lead's queued build).
