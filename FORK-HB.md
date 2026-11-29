@@ -73,3 +73,28 @@ Gate 1 result (2026-11-29): PASS. `HB_BUILD_JOBS=2 hb/local.sh compute v17 pg-se
 (owner hb-pg19-ready, 23:29:49 to 23:58:17, about 3.7 GB free at the start): tls-preflight 7 of 7 hosts ok, the lindera prefetch ran,
 pg_search 0.26.0 plus our patch built and installed (cargo-pgrx install 848.9 s), image compute-neon-v17:bd5d257e0, exit 0.
 The first attempt (21:40) failed on the host interception above, the second passed once it was stopped.
+
+### The v19 compute image, 2026-11-30
+
+`HB_BUILD_JOBS=2 hb/local.sh compute v19` from commit 810f8bc54 built `compute-neon-v19:810f8bc54` (1.48 GB, exit 0 at 04:09:46).
+Two fixes it needed, both ours: `pgxn/neon/relperst_cache.c` (our own file, not Peat's) had no 19 guards for `utils/dynahash.h`
+and `ShmemInitHash` (a2cbccc19, as Peat's `relsize_cache.c` does); pgrx 0.20.1 needs a `clang` executable matching libclang 14
+to generate 19's bindings, so the pg_search layer installs `clang` (810f8bc54).
+
+### Gate 2: the company extensions on 19, 2026-11-30 (partial)
+
+Postgres 19.0 from that image, run on its own (initdb, no Neon storage), preloading pg_search and pg_stat_statements
+(`D:\tmp\gate2a.sh`, `gate2b.sh`):
+
+| Check | Result |
+|---|---|
+| `CREATE EXTENSION` of the eight in `COMPANY_EXTENSIONS` | all eight: vector 0.8.7, pg_search 0.27.2, pg_stat_statements 1.13, pg_trgm 1.6, pgcrypto 1.4, uuid-ossp 1.1, btree_gin 1.4, hstore 1.8 |
+| `SHOW shared_preload_libraries` | pg_search, pg_stat_statements |
+| BM25 index as `searchIndexSql` makes it, accent-folded `|||` ("ca phe", "tra dao", "banh mi") | 3 of 3 |
+| pgvector HNSW nearest neighbour | correct |
+| pg_stat_statements reset by a member of `neon.privileged_role_name` | true |
+| pg_stat_statements without `neon.privileged_role_name` set | refuses (Neon's patch reads it); compute_ctl sets it on a real compute |
+
+Notes: pg_search 0.27 warns that `key_field` is a no-op since 0.26 (`searchIndexSql` still sets it; drop it when every image is
+0.26 or later). Not yet run for gate 2: pgvector's and the contrib extensions' own `make installcheck`, and the same checks on a
+real Neon compute (pageserver and safekeepers) rather than a standalone Postgres.
