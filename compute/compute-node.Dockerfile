@@ -551,7 +551,7 @@ COPY compute/patches/pgvector_v0.8.7.patch .
 # computes with older versions of pgvector installed, it doesn't need the
 # vector--0.7.4.sql script that pgvector.patch installs for them.
 RUN case "${PG_VERSION:?}" in \
-    "v18") \
+    "v18" | "v19") \
         wget https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.tar.gz -O pgvector.tar.gz && \
         echo "cac0b10c360f05b2d521200105ba3697e773d4cd3731f5a915a7e37ebe0bea85 pgvector.tar.gz" | sha256sum --check && \
         mkdir pgvector-src && cd pgvector-src && tar xzf ../pgvector.tar.gz --strip-components=1 -C . && \
