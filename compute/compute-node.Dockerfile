@@ -1281,8 +1281,8 @@ ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 # v17: pgrx 0.19.2 (pg_search 0.26.0 pins it); v19: pgrx 0.20.1 (upstream pg19-build pins it), Rust 1.100.0
 RUN case "${PG_VERSION:?}" in       "v17") rustup toolchain install 1.99.0 --profile minimal &&              cargo +1.99.0 install --locked --version 0.19.2 cargo-pgrx &&              cargo +1.99.0 pgrx init --pg17=/usr/local/pgsql/bin/pg_config ;;       "v19") rustup toolchain install 1.100.0 --profile minimal &&              cargo +1.100.0 install --locked --version 0.20.1 cargo-pgrx &&              cargo +1.100.0 pgrx init --pg19=/usr/local/pgsql/bin/pg_config ;;     esac
 USER root
-# pg_search links OpenBLAS (its IVF clusterer's BLAS backend on Linux, as ParadeDB's docker/Dockerfile.source installs)
-RUN apt-get update && apt-get install -y --no-install-recommends libopenblas-dev && rm -rf /var/lib/apt/lists/*
+# pg_search links OpenBLAS (its IVF clusterer's BLAS backend on Linux, as ParadeDB's docker/Dockerfile.source installs); pgrx 0.20 also needs a clang executable matching libclang (14 on bookworm) for its generated C macros
+RUN apt-get update && apt-get install -y --no-install-recommends libopenblas-dev clang && rm -rf /var/lib/apt/lists/*
 COPY --from=pg-search-src /ext-src/ /ext-src/
 ENV LINDERA_BUILD_DICTIONARY_CACHE_DIR=/ext-src/lindera-cache
 # lindera's build scripts download their dictionaries with a Rust client (ureq + webpki-roots) that does not trust
