@@ -1275,6 +1275,8 @@ RUN case "${PG_VERSION:?}" in       "v17")         wget https://github.com/parad
 
 FROM pg-build-with-cargo AS pg-search-build
 ARG PG_VERSION
+ARG CARGO_BUILD_JOBS=4
+ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 # The toolchain and pgrx as nonroot (as the other pgrx layers), then built and installed as root.
 # v17: pgrx 0.19.2 (pg_search 0.26.0 pins it); v19: pgrx 0.20.1 (upstream pg19-build pins it), Rust 1.100.0
 RUN case "${PG_VERSION:?}" in       "v17") rustup toolchain install 1.99.0 --profile minimal &&              cargo +1.99.0 install --locked --version 0.19.2 cargo-pgrx &&              cargo +1.99.0 pgrx init --pg17=/usr/local/pgsql/bin/pg_config ;;       "v19") rustup toolchain install 1.100.0 --profile minimal &&              cargo +1.100.0 install --locked --version 0.20.1 cargo-pgrx &&              cargo +1.100.0 pgrx init --pg19=/usr/local/pgsql/bin/pg_config ;;     esac

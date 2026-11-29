@@ -8,6 +8,7 @@
 #   hb/local.sh test <crate>... [-- <cargo test arguments>]   cargo test of those crates
 #   hb/local.sh clippy <crate>...       cargo clippy of those crates, warnings as errors
 #   hb/local.sh ext                     builds Postgres 17 and the Neon extension against it (pgxn/neon)
+#   hb/local.sh compute <v17|v19> [target]  the compute image from the commit (see below)
 #   hb/local.sh pytest <pytest arguments>   builds what the Python tests run (the binaries with cargo's testing
 #                                       feature, Postgres 17 and its extensions), shows the installed neon.so beside
 #                                       the newest pgxn/neon sources, and runs those tests (test_runner)
@@ -69,5 +70,17 @@ case "$command" in
     docker build --target pg-search-build --build-arg PG_VERSION=v17 --build-arg EXTENSIONS=hb --build-arg DEBIAN_VERSION=bookworm \
       -t "pg-search-neon:$commit" -f "$context/compute/compute-node.Dockerfile" "$context"
     echo "pg-search-neon:$commit" ;;
+  # The compute image of one Postgres version, from the commit (as pg-search above). The version's Postgres comes from the
+  # submodule checkout HB_VENDOR_SRC/postgres-<v> (default: the main checkout's vendor/; this worktree's submodules are
+  # not initialised), at the commit vendor/postgres-<v> names. HB_BUILD_JOBS caps cargo's jobs in the Rust layers (default 4).
+  #   hb/local.sh compute v19 [target]   target defaults to the whole image (compute-node); v17 or v19
+  compute)
+    v="${1:?version: v17 or v19}"; target="${2:-compute-node}"
+    commit="$(git rev-parse --short=9 HEAD)"; context="$(mktemp -d)"; trap 'rm -rf "$context"' EXIT
+    src="${HB_VENDOR_SRC:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/vendor}"
+    git -c core.autocrlf=false archive HEAD | tar -x -C "$context"
+    mkdir -p "$context/vendor/postgres-$v" && git -C "$src/postgres-$v" -c core.autocrlf=false archive "$(git rev-parse "HEAD:vendor/postgres-$v")" | tar -x -C "$context/vendor/postgres-$v"
+    docker build --target "$target" --build-arg PG_VERSION="$v" --build-arg EXTENSIONS=hb --build-arg DEBIAN_VERSION=bookworm       --build-arg CARGO_BUILD_JOBS="${HB_BUILD_JOBS:-4}" -t "compute-neon-$v:$commit" -f "$context/compute/compute-node.Dockerfile" "$context"
+    echo "compute-neon-$v:$commit" ;;
   *) sed -n '2,20p' "$0"; exit 1 ;;
 esac
