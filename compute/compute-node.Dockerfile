@@ -1271,7 +1271,12 @@ WORKDIR /ext-src
 # Its index build WAL-logs each page as it writes it (compute/patches/pg_search.patch): upstream builds unlogged and
 # logs at the end, and Neon's smgr PANICs on a page evicted mid-build with no LSN
 COPY compute/patches/pg_search.patch .
+COPY compute/scripts/lindera-prefetch.sh /usr/local/bin/lindera-prefetch.sh
 RUN case "${PG_VERSION:?}" in       "v17")         wget https://github.com/paradedb/paradedb/archive/refs/tags/v0.26.0.tar.gz -O paradedb.tar.gz &&         echo "5b86e1ccdf1a6cd75099ad22c01dc182ab4a279df644cf39d7cf0e86ea7c0630 paradedb.tar.gz" | sha256sum --check &&         mkdir paradedb-src && cd paradedb-src && tar xzf ../paradedb.tar.gz --strip-components=1 -C . &&         patch -p1 < /ext-src/pg_search.patch ;;       "v19")         git init paradedb-src && cd paradedb-src && git fetch --depth 1 "${PG_SEARCH_PG19_REPO}" "${PG_SEARCH_PG19_COMMIT}" &&         git checkout --detach FETCH_HEAD ;;       *) echo "pg_search is built for v17 and v19 only" && exit 0 ;;     esac &&     if [ -d paradedb-src ]; then echo "#nothing to test here" > paradedb-src/neon-test.sh; fi
+# lindera's build scripts download their dictionaries with a Rust client that does not trust lindera.dev's chain
+# (UnknownIssuer, reproduced); curl does, so the archives are fetched here, pinned by SHA-256, and the build reads them
+# from the cache (see compute/scripts/lindera-prefetch.sh)
+RUN if [ -d paradedb-src ]; then lindera-prefetch.sh paradedb-src/Cargo.lock /ext-src/lindera-cache; fi
 
 FROM pg-build-with-cargo AS pg-search-build
 ARG PG_VERSION
@@ -1282,6 +1287,7 @@ USER root
 # pg_search links OpenBLAS (its IVF clusterer's BLAS backend on Linux, as ParadeDB's docker/Dockerfile.source installs)
 RUN apt-get update && apt-get install -y --no-install-recommends libopenblas-dev && rm -rf /var/lib/apt/lists/*
 COPY --from=pg-search-src /ext-src/ /ext-src/
+ENV LINDERA_BUILD_DICTIONARY_CACHE_DIR=/ext-src/lindera-cache
 WORKDIR /ext-src/paradedb-src/pg_search
 RUN case "${PG_VERSION:?}" in       "v17") cargo +1.99.0 pgrx install --release --no-default-features --features pg17,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       "v19") cargo +1.100.0 pgrx install --release --no-default-features --features pg19,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       *) mkdir -p /usr/local/pgsql ;;     esac
 
