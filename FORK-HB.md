@@ -65,4 +65,6 @@ after it were clean. So there are two causes: (a) deterministic, Rust clients wi
 (fixed by the prefetch), and (b) transient, a TLS-intercepting program on the host re-signing traffic, which no image
 CA list can fix: every client without the interceptor's CA fails, whichever layer is downloading. `hb/tls-preflight.sh`
 (run by `hb/local.sh compute`) checks seven build hosts from a container before a build starts and stops naming the
-issuer. Removing the interception (WARP's Gateway TLS inspection, or Zen) is the host's, not the image's, fix.
+issuer. The interceptor was identified by the user: Zen, an HTTP proxy on the host, re-signing TLS with its own CA (issuer
+`Zen Personal CA`); it has been stopped. The check that catches it is `hb/tls-preflight.sh`, which names the issuer.
+The image CA lists are not the fix.
