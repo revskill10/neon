@@ -21,7 +21,6 @@
 	# Ours (branch REL_17_STABLE_hb): neondatabase/postgres's REL_17_STABLE_neon stopped at 17.8; upstream's minors are merged here
 	url = https://github.com/revskill10/postgres.git
 	branch = REL_17_STABLE_hb
-	branch = REL_17_STABLE_neon
 [submodule "vendor/postgres-v18"]
 	path = vendor/postgres-v18
 	# Peat's Postgres 18 lives in its own repository, peat-postgres (a fork of Neon's
