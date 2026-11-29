@@ -4,8 +4,10 @@ Upstream is Peat (D:\Projects\peat, Zabaca/peat, Apache-2.0), remote `peat`; bra
 (replayed from hb/main, merge-base 28487c348). Postgres 17.11 stays our company version (submodule `vendor/postgres-v17` is
 revskill10/postgres REL_17_STABLE_hb; Peat's own v17 is 17.8). Build locally with `hb/local.sh`; no CI minutes.
 
-Not replayed (Cargo.lock only, conflicts with Peat's lock): d1f53080c (RustSec first-fixed releases), 95f9c6c96 (reqwest 0.12.9, AWS SDK),
-e9a91cfbf (AWS SDK pin). Redo them with `cargo update -p ...` on this branch, then `hb/local.sh check`.
+Lock bumps (d1f53080c RustSec fixes; 95f9c6c96 and e9a91cfbf reqwest 0.12.9 and the AWS SDK pin) did not replay: they
+conflict with Peat's Cargo.lock. Redone with `cargo update -p` for rustls, rustls-webpki, h2 (0.3 and 0.4), bytes, time and tar
+(`cargo metadata --locked` passes). NOT yet compiled: run `hb/local.sh check` before trusting them. The reqwest 0.12.9 and
+aws-sdk-s3 1.65.0 pin (AWS SDK default request checksums refuse Neon's streamed uploads) is NOT redone: redo it in hb/local.sh check.
 Dropped: 72c3dce03 (Peat carries the same fix, commit 5a30b60c2).
 
 ## Move companies to Postgres 19, once, fresh rebuild (no dump/restore)
