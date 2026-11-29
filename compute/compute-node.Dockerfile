@@ -196,7 +196,7 @@ RUN cd postgres && \
     "v14" | "v15" | "v16") \
     patch -p1 < /pg_stat_statements_pg14-16.patch; \
     ;; \
-    "v17" | "v18") \
+    "v17" | "v18" | "v19") \
     patch -p1 < /pg_stat_statements_pg17.patch; \
     ;; \
     *) \
