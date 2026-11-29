@@ -55,3 +55,14 @@ Follow-up (upstream): lindera's `lindera-dictionary` should take its roots from 
 `platform-verifier` does, instead of the embedded webpki-roots, or offer a feature for it; the build's own fix above
 stays (pinned archives, no network in the Rust build). Open an issue or PR on lindera with the reproduction (ureq 3.3.0,
 `https://lindera.dev/mecab-ipadic-2.7.0-20250920.tar.gz`, `UnknownIssuer`). Not sent.
+
+Gate 1, second finding (the build run of 2026-11-29 21:40, the lead's failing layer reproduced in ours):
+`rustup toolchain install 1.99.0` failed in the pg-search layer with `invalid peer certificate: UnknownIssuer` for
+`static.rust-lang.org` (the log is kept in the gate's notes; the same host verified in every probe before and after). During
+my probes the container also saw, for about a minute, the issuer `Zen Personal CA` (O=Irbis) for deb.debian.org and a
+curl verify failure on deb.debian.org and lindera.dev, with Cloudflare WARP and Zen running on the host; 30 probes
+after it were clean. So there are two causes: (a) deterministic, Rust clients with embedded roots against lindera.dev
+(fixed by the prefetch), and (b) transient, a TLS-intercepting program on the host re-signing traffic, which no image
+CA list can fix: every client without the interceptor's CA fails, whichever layer is downloading. `hb/tls-preflight.sh`
+(run by `hb/local.sh compute`) checks seven build hosts from a container before a build starts and stops naming the
+issuer. Removing the interception (WARP's Gateway TLS inspection, or Zen) is the host's, not the image's, fix.

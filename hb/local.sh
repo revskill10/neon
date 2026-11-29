@@ -76,6 +76,7 @@ case "$command" in
   #   hb/local.sh compute v19 [target]   target defaults to the whole image (compute-node); v17 or v19
   compute)
     v="${1:?version: v17 or v19}"; target="${2:-compute-node}"
+    bash "$(dirname "$0")/tls-preflight.sh" "$image"
     commit="$(git rev-parse --short=9 HEAD)"; context="$(mktemp -d)"; trap 'rm -rf "$context"' EXIT
     src="${HB_VENDOR_SRC:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/vendor}"
     git -c core.autocrlf=false archive HEAD | tar -x -C "$context"
