@@ -98,3 +98,22 @@ Postgres 19.0 from that image, run on its own (initdb, no Neon storage), preload
 Notes: pg_search 0.27 warns that `key_field` is a no-op since 0.26 (`searchIndexSql` still sets it; drop it when every image is
 0.26 or later). Not yet run for gate 2: pgvector's and the contrib extensions' own `make installcheck`, and the same checks on a
 real Neon compute (pageserver and safekeepers) rather than a standalone Postgres.
+
+### Gate 3, part 1: ParadeDB's own regression suite on Postgres 19, 2026-11-30
+
+`hb/paradedb-regress.sh compute-neon-v19:810f8bc54 <hb/pg19's pg_search/tests/pg_regress, LF endings>`: all 488 SQL tests
+of ParadeDB at our `hb/pg19` (d4d05aab8, pg_search 0.27.2 with the WAL-per-page patch) against the pg_search our v19
+compute image ships, Postgres 19.0 run on its own, psql as `cargo pgrx regress` calls it (echo all, quiet, terse,
+C locale, PST8PDT, Postgres/MDY dates, stdin with stderr merged), compared ignoring blank lines and spacing.
+
+| Result | Tests |
+|---|---|
+| Output identical to upstream's expected | 448 |
+| Differ only in EXPLAIN plan text | 40 |
+| Differ in query results | 0 |
+
+The 40 are Postgres 19's own planner and EXPLAIN changes, against expected files written on 18: InitPlans and SubPlans
+named (`InitPlan expr_1`, `minmax_1`, `array_1`), `count(<NOT NULL column>)` and `count(COALESCE(x, const))` planned as
+`count(*)` (so ParadeDB's aggregate scan is now taken where 18 fell back, `issue_3196`), and `Replaces:` lines.
+Upstream's own 19 run (`cargo pgrx regress pg19 --auto`, test-pg_search.yml) rewrites expected files the same way.
+Still to do for gate 3: the 1M-row and 300-builds PANIC tests on a real Neon compute (they need the storage image).
