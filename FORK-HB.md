@@ -51,3 +51,7 @@ blackholed (`--add-host lindera.dev:127.0.0.1`) finishes (28.97 s) from the cach
 Not reproduced: the intermittent failures of deb.debian.org and static.rust-lang.org (curl and ureq pass every time).
 If one recurs, capture the exact client error text and the chain with `openssl s_client -showcerts` first.
 Not yet run: a full `docker build` of the pg-search layer with the prefetch step (the lead's queued build).
+Follow-up (upstream): lindera's `lindera-dictionary` should take its roots from the system store, as ureq's
+`platform-verifier` does, instead of the embedded webpki-roots, or offer a feature for it; the build's own fix above
+stays (pinned archives, no network in the Rust build). Open an issue or PR on lindera with the reproduction (ureq 3.3.0,
+`https://lindera.dev/mecab-ipadic-2.7.0-20250920.tar.gz`, `UnknownIssuer`). Not sent.
