@@ -1262,27 +1262,28 @@ USER root
 
 FROM build-deps AS pg-search-src
 ARG PG_VERSION
+# v19: our ParadeDB fork's branch hb/pg19 = upstream's pg19-build plus the WAL-per-page build patch as one commit
+# (D:\Projects\paradedb; pushed to revskill10/paradedb). The pin moves with a rebase; v17 stays on the 0.26.0 tarball
+# and compute/patches/pg_search.patch. Neither arm is used for v19 until the conditions in FORK-HB.md hold.
+ARG PG_SEARCH_PG19_REPO=https://github.com/revskill10/paradedb.git
+ARG PG_SEARCH_PG19_COMMIT=d4d05aab82b74b741d8a3b92c41a5c4d6cec1e12
 WORKDIR /ext-src
 # Its index build WAL-logs each page as it writes it (compute/patches/pg_search.patch): upstream builds unlogged and
 # logs at the end, and Neon's smgr PANICs on a page evicted mid-build with no LSN
 COPY compute/patches/pg_search.patch .
-RUN case "${PG_VERSION:?}" in "v17") ;; *) echo "pg_search is built for v17 only" && exit 0;; esac && \
-    wget https://github.com/paradedb/paradedb/archive/refs/tags/v0.26.0.tar.gz -O paradedb.tar.gz && \
-    echo "5b86e1ccdf1a6cd75099ad22c01dc182ab4a279df644cf39d7cf0e86ea7c0630 paradedb.tar.gz" | sha256sum --check && \
-    mkdir paradedb-src && cd paradedb-src && tar xzf ../paradedb.tar.gz --strip-components=1 -C . && \
-    patch -p1 < /ext-src/pg_search.patch && \
-    echo "#nothing to test here" > neon-test.sh
+RUN case "${PG_VERSION:?}" in       "v17")         wget https://github.com/paradedb/paradedb/archive/refs/tags/v0.26.0.tar.gz -O paradedb.tar.gz &&         echo "5b86e1ccdf1a6cd75099ad22c01dc182ab4a279df644cf39d7cf0e86ea7c0630 paradedb.tar.gz" | sha256sum --check &&         mkdir paradedb-src && cd paradedb-src && tar xzf ../paradedb.tar.gz --strip-components=1 -C . &&         patch -p1 < /ext-src/pg_search.patch ;;       "v19")         git init paradedb-src && cd paradedb-src && git fetch --depth 1 "${PG_SEARCH_PG19_REPO}" "${PG_SEARCH_PG19_COMMIT}" &&         git checkout --detach FETCH_HEAD ;;       *) echo "pg_search is built for v17 and v19 only" && exit 0 ;;     esac &&     if [ -d paradedb-src ]; then echo "#nothing to test here" > paradedb-src/neon-test.sh; fi
 
 FROM pg-build-with-cargo AS pg-search-build
 ARG PG_VERSION
-# The toolchain and pgrx as nonroot (as the other pgrx layers), then built and installed as root
-RUN if [ "${PG_VERSION:?}" != "v17" ]; then exit 0; fi &&     rustup toolchain install 1.99.0 --profile minimal &&     cargo +1.99.0 install --locked --version 0.19.2 cargo-pgrx &&     cargo +1.99.0 pgrx init --pg17=/usr/local/pgsql/bin/pg_config
+# The toolchain and pgrx as nonroot (as the other pgrx layers), then built and installed as root.
+# v17: pgrx 0.19.2 (pg_search 0.26.0 pins it); v19: pgrx 0.20.1 (upstream pg19-build pins it), Rust 1.100.0
+RUN case "${PG_VERSION:?}" in       "v17") rustup toolchain install 1.99.0 --profile minimal &&              cargo +1.99.0 install --locked --version 0.19.2 cargo-pgrx &&              cargo +1.99.0 pgrx init --pg17=/usr/local/pgsql/bin/pg_config ;;       "v19") rustup toolchain install 1.100.0 --profile minimal &&              cargo +1.100.0 install --locked --version 0.20.1 cargo-pgrx &&              cargo +1.100.0 pgrx init --pg19=/usr/local/pgsql/bin/pg_config ;;     esac
 USER root
 # pg_search links OpenBLAS (its IVF clusterer's BLAS backend on Linux, as ParadeDB's docker/Dockerfile.source installs)
 RUN apt-get update && apt-get install -y --no-install-recommends libopenblas-dev && rm -rf /var/lib/apt/lists/*
 COPY --from=pg-search-src /ext-src/ /ext-src/
 WORKDIR /ext-src/paradedb-src/pg_search
-RUN if [ "${PG_VERSION:?}" != "v17" ]; then mkdir -p /usr/local/pgsql && exit 0; fi &&     cargo +1.99.0 pgrx install --release --no-default-features --features pg17,unsafe-postgres       --pg-config /usr/local/pgsql/bin/pg_config
+RUN case "${PG_VERSION:?}" in       "v17") cargo +1.99.0 pgrx install --release --no-default-features --features pg17,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       "v19") cargo +1.100.0 pgrx install --release --no-default-features --features pg19,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       *) mkdir -p /usr/local/pgsql ;;     esac
 
 #########################################################################################
 #
