@@ -21,7 +21,9 @@
 #include "storage/ipc.h"
 #include "storage/shmem.h"
 #include "catalog/pg_tablespace_d.h"
+#if PG_MAJORVERSION_NUM < 19
 #include "utils/dynahash.h"
+#endif
 #include "utils/guc.h"
 
 #include "miscadmin.h"
@@ -99,10 +101,17 @@ RelperstCacheShmemInit(void)
 		finish_unlogged_build_lock = (LWLockId)(GetNamedLWLockTranche("neon_relperst") + 1);
 		info.keysize = sizeof(NRelFileInfo);
 		info.entrysize = sizeof(NeonRelPersistenceEntry);
+#if PG_MAJORVERSION_NUM >= 19
+		relperst_hash = ShmemInitHash("neon_relperst",
+									 hash_size,
+									 &info,
+									 HASH_ELEM | HASH_BLOBS);
+#else
 		relperst_hash = ShmemInitHash("neon_relperst",
 									 hash_size, hash_size,
 									 &info,
 									 HASH_ELEM | HASH_BLOBS);
+#endif
 		relperst_ctl->size = 0;
 		relperst_ctl->hits = 0;
 		relperst_ctl->misses = 0;
