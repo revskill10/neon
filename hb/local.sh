@@ -73,15 +73,15 @@ case "$command" in
   # The compute image of one Postgres version, from the commit (as pg-search above). The version's Postgres comes from the
   # submodule checkout HB_VENDOR_SRC/postgres-<v> (default: the main checkout's vendor/; this worktree's submodules are
   # not initialised), at the commit vendor/postgres-<v> names. HB_BUILD_JOBS caps cargo's jobs in the Rust layers (default 4).
-  #   hb/local.sh compute v19 [target]   target defaults to the whole image (compute-node); v17 or v19
+  #   hb/local.sh compute v19 [target]   no target builds the final image (its last stage is unnamed); v17 or v19
   compute)
-    v="${1:?version: v17 or v19}"; target="${2:-compute-node}"
+    v="${1:?version: v17 or v19}"; target="${2:-}"
     bash "$(dirname "$0")/tls-preflight.sh" "$image"
     commit="$(git rev-parse --short=9 HEAD)"; context="$(mktemp -d)"; trap 'rm -rf "$context"' EXIT
     src="${HB_VENDOR_SRC:-$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/vendor}"
     git -c core.autocrlf=false archive HEAD | tar -x -C "$context"
     mkdir -p "$context/vendor/postgres-$v" && git -C "$src/postgres-$v" -c core.autocrlf=false archive "$(git rev-parse "HEAD:vendor/postgres-$v")" | tar -x -C "$context/vendor/postgres-$v"
-    docker build --target "$target" --build-arg PG_VERSION="$v" --build-arg EXTENSIONS=hb --build-arg DEBIAN_VERSION=bookworm       --build-arg CARGO_BUILD_JOBS="${HB_BUILD_JOBS:-4}" -t "compute-neon-$v:$commit" -f "$context/compute/compute-node.Dockerfile" "$context"
+    docker build ${target:+--target "$target"} --build-arg PG_VERSION="$v" --build-arg EXTENSIONS=hb --build-arg DEBIAN_VERSION=bookworm       --build-arg CARGO_BUILD_JOBS="${HB_BUILD_JOBS:-4}" -t "compute-neon-$v:$commit" -f "$context/compute/compute-node.Dockerfile" "$context"
     echo "compute-neon-$v:$commit" ;;
   *) sed -n '2,20p' "$0"; exit 1 ;;
 esac
