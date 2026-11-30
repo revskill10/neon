@@ -76,7 +76,7 @@ cleanup() { [ "${HB_KEEP:-}" = 1 ] || { compose down -v --remove-orphans >/dev/n
 trap cleanup EXIT
 services="minio minio_create_buckets pageserver safekeeper1 safekeeper2 safekeeper3 storage_broker compute1"
 compose up -d --build $services >/dev/null 2>&1 || { compose up -d --build $services 2>&1 | tail -20; exit 1; }
-psql_c() { docker exec "$project-compute1-1" psql -h localhost -p 55433 -U cloud_admin -d postgres -v ON_ERROR_STOP=1 -qAt -c "$1" 2>&1; }
+psql_c() { docker exec -e "PGOPTIONS=-c client_min_messages=error" "$project-compute1-1" psql -h localhost -p 55433 -U cloud_admin -d postgres -v ON_ERROR_STOP=1 -qAt -c "$1" 2>&1; }
 ready() { for _ in $(seq 1 300); do [ "$(psql_c 'SELECT 1')" = 1 ] && return 0; sleep 2; done; return 1; }
 ready || { echo "FAIL start: the compute never answered"; compose logs compute1 2>&1 | grep -a -E "ERROR|FATAL|PANIC|error|panicked" | grep -v ExportError | head -20 | cut -c1-300; exit 1; }
 failed=0
@@ -92,13 +92,13 @@ echo "Postgres $(psql_c 'SHOW server_version'), pg_search $(psql_c "CREATE EXTEN
 # 1. One index built over a table bigger than shared_buffers, with its parallel workers
 psql_c "CREATE TABLE big (id int PRIMARY KEY, body text);
   INSERT INTO big SELECT i, 'word' || (i % 1000) || ' item ' || i || ' ' || repeat(md5(i::text), 4) FROM generate_series(1, $rows) i" >/dev/null
-out=$(psql_c "SET max_parallel_maintenance_workers = 4; CREATE INDEX big_search ON big USING bm25 (id, body) WITH (key_field = 'id');
+out=$(psql_c "SET max_parallel_maintenance_workers = 4; CREATE INDEX big_search ON big USING bm25 (id, body);
   SELECT count(*) FROM big WHERE body @@@ 'word7'")
 check "an index over $rows rows (bigger than shared_buffers), built in parallel" "$out" "$((rows / 1000))"
 
 # 2. Many small builds, each caught by a checkpoint
 for i in $(seq 1 "$builds"); do
-  psql_c "CREATE TABLE small_$i (id int PRIMARY KEY, body text); CHECKPOINT; CREATE INDEX small_${i}_search ON small_$i USING bm25 (id, body) WITH (key_field = 'id'); CHECKPOINT" >/dev/null || { echo "FAIL build $i: $(psql_c 'SELECT 1')"; failed=1; break; }
+  psql_c "CREATE TABLE small_$i (id int PRIMARY KEY, body text); CHECKPOINT; CREATE INDEX small_${i}_search ON small_$i USING bm25 (id, body); CHECKPOINT" >/dev/null || { echo "FAIL build $i: $(psql_c 'SELECT 1')"; failed=1; break; }
 done
 out=$(psql_c "SELECT count(*) FROM pg_class c JOIN pg_am a ON a.oid = c.relam WHERE a.amname = 'bm25' AND c.relname LIKE 'small_%'")
 check "$builds indexes built on empty tables under checkpoints" "$out" "$builds"
