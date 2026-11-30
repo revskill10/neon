@@ -9,7 +9,8 @@
 #   PRELOAD=pg_search      shared_preload_libraries
 #   VERBOSITY=terse        psql's VERBOSITY (default: psql's own)
 #   QUIET_NOTICES=1        client_min_messages=warning (pgrx's runner does this)
-#   EXTRA_DIRS="common"    directories beside sql/ that the tests read
+# The server sets neon.privileged_role_name, as a Neon compute does (Neon's patched extension scripts read it; the
+# neon library that defines it is not loaded, so it is a placeholder setting).
 # Writes <out>/results/<test>.out, <out>/fails.txt and <out>/summary.txt (pass=N fail=N).
 set -u
 I=${1:?the compute image}; R=${2:?the tests directory}; O=${3:?the output directory}; TESTS=${4:?the tests, in order}
@@ -18,13 +19,13 @@ export MSYS_NO_PATHCONV=1
 rm -rf "$O"; mkdir -p "$O/results"
 docker rm -f "$N" >/dev/null 2>&1
 preload=${PRELOAD:+-c shared_preload_libraries=$PRELOAD}
-docker run -d --name "$N" --entrypoint sh "$I" -c "mkdir -p /tmp/pg; initdb -D /tmp/pg/data -U postgres --auth=trust --locale=C --encoding=UTF8 >/tmp/pg/init.log 2>&1 && exec postgres -D /tmp/pg/data $preload -c listen_addresses=localhost -c max_connections=200" >/dev/null
+docker run -d --name "$N" --entrypoint sh "$I" -c "mkdir -p /tmp/pg; initdb -D /tmp/pg/data -U postgres --auth=trust --locale=C --encoding=UTF8 >/tmp/pg/init.log 2>&1 && exec postgres -D /tmp/pg/data $preload -c neon.privileged_role_name=postgres -c listen_addresses=localhost -c max_connections=200" >/dev/null
 for _ in $(seq 1 60); do docker exec "$N" pg_isready -h localhost -U postgres >/dev/null 2>&1 && break; sleep 2; done
 docker exec "$N" createdb -h localhost -U postgres regression
 for e in ${LOAD:-}; do docker exec "$N" psql -X -q -h localhost -U postgres -d regression -c "CREATE EXTENSION IF NOT EXISTS \"$e\" CASCADE" >/dev/null; done
 docker exec "$N" mkdir -p /tmp/rg
-docker cp "$R/sql" "$N:/tmp/rg/sql"
-for d in ${EXTRA_DIRS:-}; do docker cp "$R/$d" "$N:/tmp/rg/$d"; done
+# The whole tests directory: sql/ and what the tests read beside it (data/, common/ …)
+docker cp "$R/." "$N:/tmp/rg/"
 opts="-X -a -q${VERBOSITY:+ -v VERBOSITY=$VERBOSITY}"
 pgoptions=${QUIET_NOTICES:+-c client_min_messages=warning}
 for t in $TESTS; do
