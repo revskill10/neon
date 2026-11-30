@@ -197,5 +197,11 @@ Exit 0; every container and volume removed. The script changes Neon's compose fi
 Run again on the compute built at this branch's head with all three Postgres 19 fixes (compute-neon-v19:43e9d56e6):
 all four steps ok, exit 0.
 
-Still to do: run the same steps on a compute without the pg_search patch, as a control that the PANIC still happens
-on 19 there (the 17 run showed it).
+The control, the same steps on a compute whose pg_search is the commit before our patch (revskill10/paradedb
+d1e0e99d1, upstream's pg19-build; compute-neon-v19:2b86a9481-pg-search-d1e0e99d1, built with
+`HB_PG_SEARCH_PG19_COMMIT`): the first step, the 1M-row parallel build, PANICked the compute with "evicted with zero
+LSN", and the steps after it could not connect. Upstream pg_search still needs the patch on Postgres 19.
+
+Building that control also found a fault in the build cache (fixed in 2b86a9481). lindera's dictionaries were
+unpacked into an image layer, while pg_search's target directory is a BuildKit cache. So on any new pg_search commit
+the cached build counted as current, but the files it reads were gone. The dictionaries now live in the same cache.
