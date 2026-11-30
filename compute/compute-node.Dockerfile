@@ -1292,10 +1292,18 @@ COPY compute/scripts/lindera-prefetch.sh /usr/local/bin/lindera-prefetch.sh
 RUN if [ -d /ext-src/paradedb-src ]; then       case "${PG_VERSION:?}" in "v17") export CARGO="cargo +1.99.0" ;; "v19") export CARGO="cargo +1.100.0" ;; esac &&       lindera-prefetch.sh /ext-src/paradedb-src/Cargo.lock /ext-src/lindera-cache /ext-src/paradedb-src; fi
 WORKDIR /ext-src/paradedb-src/pg_search
 # Cargo's registry and pg_search's target directory are BuildKit caches (one target per Postgres version): a change
-# to this layer, or a new pg_search commit, recompiles what changed, not ParadeDB's 900 crates from nothing
+# to this layer, or a new pg_search commit, recompiles what changed, not ParadeDB's 900 crates from nothing.
+# lindera's build scripts unpack its dictionaries into its cache directory and its crates read them back by absolute
+# path, so that directory lives in the same cache as the target: a cached build whose scripts do not run again still
+# finds them (in the image layer they were gone once the prefetch layer ran again). The prefetched archives are copied
+# in; what is already there stays.
 RUN --mount=type=cache,id=pg-search-cargo-registry,target=/home/nonroot/.cargo/registry,sharing=locked \
     --mount=type=cache,id=pg-search-target,target=/pg-search-target,sharing=locked \
-    export CARGO_TARGET_DIR=/pg-search-target/${PG_VERSION:?} && case "${PG_VERSION:?}" in       "v17") cargo +1.99.0 pgrx install --release --no-default-features --features pg17,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       "v19") cargo +1.100.0 pgrx install --release --no-default-features --features pg19,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       *) mkdir -p /usr/local/pgsql ;;     esac
+    export CARGO_TARGET_DIR=/pg-search-target/${PG_VERSION:?} && \
+    export LINDERA_BUILD_DICTIONARY_CACHE_DIR=/pg-search-target/${PG_VERSION:?}-lindera && \
+    mkdir -p "$LINDERA_BUILD_DICTIONARY_CACHE_DIR" && cp -rn /ext-src/lindera-cache/. "$LINDERA_BUILD_DICTIONARY_CACHE_DIR"/ && \
+    { [ -e "$LINDERA_BUILD_DICTIONARY_CACHE_DIR/.unpacked" ] || rm -rf "$CARGO_TARGET_DIR"/release/build/lindera-*; } && \
+    case "${PG_VERSION:?}" in       "v17") cargo +1.99.0 pgrx install --release --no-default-features --features pg17,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       "v19") cargo +1.100.0 pgrx install --release --no-default-features --features pg19,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       *) mkdir -p /usr/local/pgsql ;;     esac && touch "$LINDERA_BUILD_DICTIONARY_CACHE_DIR/.unpacked"
 
 #########################################################################################
 #
