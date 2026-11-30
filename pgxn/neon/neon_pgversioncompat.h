@@ -23,6 +23,14 @@ typedef uint8 bits8;
 #endif
 #endif
 
+/*
+ * From 19 a TupleDesc built by hand is finalized (TupleDescFinalize) before any use, or its tuples fail
+ * Assert("tupdesc->firstNonCachedOffsetAttr >= 0"); before 19 there is nothing to finalize
+ */
+#if PG_MAJORVERSION_NUM < 19
+#define TupleDescFinalize(tupdesc) ((void) (tupdesc))
+#endif
+
 #if PG_MAJORVERSION_NUM < 17
 #define NRelFileInfoBackendIsTemp(rinfo) (rinfo.backend != InvalidBackendId)
 #else
