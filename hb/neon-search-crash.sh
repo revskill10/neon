@@ -75,7 +75,13 @@ compose() { REPOSITORY=hb-local TAG=search PG_VERSION="$pg" docker compose -p "$
 cleanup() { [ "${HB_KEEP:-}" = 1 ] || { compose down -v --remove-orphans >/dev/null 2>&1; docker rmi built-compute >/dev/null 2>&1; }; }
 trap cleanup EXIT
 services="minio minio_create_buckets pageserver safekeeper1 safekeeper2 safekeeper3 storage_broker compute1"
-compose up -d --build $services >/dev/null 2>&1 || { compose up -d --build $services 2>&1 | tail -20; exit 1; }
+# A first start can fail on a service's own start order (the bucket made before MinIO answers); its errors are shown,
+# and it is tried once more
+if ! out=$(compose up -d --build $services 2>&1); then
+  echo "first start failed:"; printf '%s
+' "$out" | grep -a -iE "error|failed|exited" | head -10
+  compose up -d --build $services >/dev/null 2>&1 || { echo "FAIL start: compose up failed twice"; exit 1; }
+fi
 psql_c() { docker exec -e "PGOPTIONS=-c client_min_messages=error" "$project-compute1-1" psql -h localhost -p 55433 -U cloud_admin -d postgres -v ON_ERROR_STOP=1 -qAt -c "$1" 2>&1; }
 ready() { for _ in $(seq 1 300); do [ "$(psql_c 'SELECT 1')" = 1 ] && return 0; sleep 2; done; return 1; }
 ready || { echo "FAIL start: the compute never answered"; compose logs compute1 2>&1 | grep -a -E "ERROR|FATAL|PANIC|error|panicked" | grep -v ExportError | head -20 | cut -c1-300; exit 1; }
