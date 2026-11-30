@@ -205,3 +205,23 @@ LSN", and the steps after it could not connect. Upstream pg_search still needs t
 Building that control also found a fault in the build cache (fixed in 2b86a9481). lindera's dictionaries were
 unpacked into an image layer, while pg_search's target directory is a BuildKit cache. So on any new pg_search commit
 the cached build counted as current, but the files it reads were gone. The dictionaries now live in the same cache.
+
+### Gate 4, part 3: Neon's whole test suite on Postgres 19, 2026-12-01
+
+All 156 files of test_runner/regress, `HB_PG=19 hb/local.sh pytest -n 2` (debug build, assertions on), at d686e9770.
+It ran in three parts: Docker crashed at 40%, and the drive filled up at 63% (both from a full D:, fixed).
+
+| Part | Result |
+|---|---|
+| 0-40% | 293 passed, 50 skipped, 2 xfailed (the one failure and one error came from the crash, rerun below) |
+| 40-100% | the rest passed, skipped or xfailed, except the 4 below; collected through the drive-full stream drops |
+| Rechecked one by one on 19 | test_pg_regress (all 4 variants) and test_pageserver_reconnect pass |
+
+Four tests fail on **both 17 and 19**, so they are not a Postgres 19 issue:
+test_storage_scrubber.py `test_scrubber_physical_gc_ancestors` (both shard counts), `_ancestors_split` and
+`_timeline_deletion`. They assert `gc_summary["ancestor_layers_deleted"] > 0` and get 0: after a shard split, the
+scrubber's physical GC deletes no ancestor layer. This is a storage-scrubber matter in Peat or in this test setup, to
+investigate on its own.
+
+Still to do for gate 4: pgvector and Postgres contrib checks on 19; the v19 compute and storage images published by
+digest.
