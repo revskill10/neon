@@ -194,6 +194,8 @@ Exit 0; every container and volume removed. The script changes Neon's compose fi
   drive, where the rename of a new layer fails. Only the two config files are mounted, read-only.
 - **No pgx_ulid preload:** compute.sh adds it, and our compute does not ship it.
 
+Run again on the compute built at this branch's head with all three Postgres 19 fixes (compute-neon-v19:43e9d56e6):
+all four steps ok, exit 0.
+
 Still to do: run the same steps on a compute without the pg_search patch, as a control that the PANIC still happens
-on 19 there (the 17 run showed it), and build the compute image again at this branch's head (the one tested is
-810f8bc54; the replica and TupleDesc fixes are compute-side too).
+on 19 there (the 17 run showed it).
