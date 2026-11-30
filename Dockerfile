@@ -77,8 +77,11 @@ RUN --mount=type=secret,uid=1000,id=SUBZERO_ACCESS_TOKEN \
     fi \
     && cargo chef prepare --recipe-path recipe.json
 
-# Main build image
-FROM $REPOSITORY/$IMAGE:$TAG AS build
+# Main build image: the dependencies first (cargo chef, a layer reused while recipe.json is the same), then the
+# workspace in a stage of its own whose target directory is a BuildKit cache seeded from the dependencies' layer, so a
+# change to our own code recompiles what it touches, not the whole workspace (and an empty cache, as in CI, starts from
+# the cooked dependencies rather than from nothing)
+FROM $REPOSITORY/$IMAGE:$TAG AS deps
 WORKDIR /home/nonroot
 ARG GIT_VERSION=local
 ARG BUILD_TAG
@@ -102,12 +105,19 @@ RUN --mount=type=secret,uid=1000,id=SUBZERO_ACCESS_TOKEN \
 
 # Perform the main build. We reuse the Postgres build artifacts from the intermediate 'pg-build'
 # layer, and the cargo dependencies built in the previous step.
+FROM deps AS build
+ARG GIT_VERSION=local
+ARG BUILD_TAG
+ARG ADDITIONAL_RUSTFLAGS=""
+ARG IO_ALIGNMENT=512
 COPY --chown=nonroot --from=pg-build /home/nonroot/pg_install/ pg_install
 COPY --chown=nonroot . .
 COPY --chown=nonroot --from=plan     /home/nonroot/proxy/Cargo.toml         proxy/Cargo.toml
 COPY --chown=nonroot --from=plan     /home/nonroot/Cargo.lock               Cargo.lock
 
 RUN  --mount=type=secret,uid=1000,id=SUBZERO_ACCESS_TOKEN \
+     --mount=type=cache,id=neon-storage-target,uid=1000,gid=1000,sharing=locked,target=/home/nonroot/target,from=deps,source=/home/nonroot/target \
+     --mount=type=cache,id=neon-cargo-registry,uid=1000,gid=1000,sharing=locked,target=/home/nonroot/.cargo/registry \
     set -e \
     && if [ -s /run/secrets/SUBZERO_ACCESS_TOKEN ]; then \
         export CARGO_FEATURES="${CARGO_FEATURES},rest_broker"; \
@@ -130,7 +140,11 @@ RUN  --mount=type=secret,uid=1000,id=SUBZERO_ACCESS_TOKEN \
       --bin neon_local \
       --bin storage_scrubber \
       --locked --release \
-    && mold -run make -j $(nproc) -s POSTGRES_VERSIONS="v17 v19" neon-pg-ext
+    && mold -run make -j $(nproc) -s POSTGRES_VERSIONS="v17 v19" neon-pg-ext \
+    && mkdir -p /home/nonroot/out \
+    && for bin in pg_sni_router pageserver pagectl safekeeper storage_broker storage_controller proxy endpoint_storage neon_local storage_scrubber; do \
+        cp target/release/$bin /home/nonroot/out/; \
+    done
 
 # Assemble the final image
 FROM $BASE_IMAGE_SHA
@@ -162,16 +176,16 @@ RUN set -e \
     && useradd -d /data neon \
     && chown -R neon:neon /data
 
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/pg_sni_router       /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/pageserver          /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/pagectl             /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/safekeeper          /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/storage_broker      /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/storage_controller  /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/proxy               /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/endpoint_storage    /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/neon_local          /usr/local/bin
-COPY --from=build --chown=neon:neon /home/nonroot/target/release/storage_scrubber    /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/pg_sni_router       /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/pageserver          /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/pagectl             /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/safekeeper          /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/storage_broker      /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/storage_controller  /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/proxy               /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/endpoint_storage    /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/neon_local          /usr/local/bin
+COPY --from=build --chown=neon:neon /home/nonroot/out/storage_scrubber    /usr/local/bin
 COPY --from=build /home/nonroot/pg_install/v17 /usr/local/v17/
 COPY --from=build /home/nonroot/pg_install/v19 /usr/local/v19/
 

@@ -1291,7 +1291,11 @@ ENV LINDERA_BUILD_DICTIONARY_CACHE_DIR=/ext-src/lindera-cache
 COPY compute/scripts/lindera-prefetch.sh /usr/local/bin/lindera-prefetch.sh
 RUN if [ -d /ext-src/paradedb-src ]; then       case "${PG_VERSION:?}" in "v17") export CARGO="cargo +1.99.0" ;; "v19") export CARGO="cargo +1.100.0" ;; esac &&       lindera-prefetch.sh /ext-src/paradedb-src/Cargo.lock /ext-src/lindera-cache /ext-src/paradedb-src; fi
 WORKDIR /ext-src/paradedb-src/pg_search
-RUN case "${PG_VERSION:?}" in       "v17") cargo +1.99.0 pgrx install --release --no-default-features --features pg17,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       "v19") cargo +1.100.0 pgrx install --release --no-default-features --features pg19,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       *) mkdir -p /usr/local/pgsql ;;     esac
+# Cargo's registry and pg_search's target directory are BuildKit caches (one target per Postgres version): a change
+# to this layer, or a new pg_search commit, recompiles what changed, not ParadeDB's 900 crates from nothing
+RUN --mount=type=cache,id=pg-search-cargo-registry,target=/home/nonroot/.cargo/registry,sharing=locked \
+    --mount=type=cache,id=pg-search-target,target=/pg-search-target,sharing=locked \
+    export CARGO_TARGET_DIR=/pg-search-target/${PG_VERSION:?} && case "${PG_VERSION:?}" in       "v17") cargo +1.99.0 pgrx install --release --no-default-features --features pg17,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       "v19") cargo +1.100.0 pgrx install --release --no-default-features --features pg19,unsafe-postgres                --pg-config /usr/local/pgsql/bin/pg_config ;;       *) mkdir -p /usr/local/pgsql ;;     esac
 
 #########################################################################################
 #
@@ -1910,8 +1914,13 @@ ARG PG_VERSION
 USER root
 COPY . .
 
-RUN make -j $(getconf _NPROCESSORS_ONLN) -C pgxn -s install-compute \
-      BUILD_TYPE=release CARGO_BUILD_FLAGS="--locked --release" NEON_CARGO_ARTIFACT_TARGET_DIR="$(pwd)/target/release"
+# The Rust part of the extension (pgxn/neon/communicator) builds in a BuildKit cache, per Postgres version: a change to
+# the repository recompiles what it touches rather than every crate (COPY . . above invalidates this layer on any change)
+RUN --mount=type=cache,id=neon-ext-cargo-registry,target=/home/nonroot/.cargo/registry,sharing=locked \
+    --mount=type=cache,id=neon-ext-target,target=/neon-ext-target,sharing=locked \
+    export CARGO_TARGET_DIR=/neon-ext-target/${PG_VERSION:?} && \
+    make -j $(getconf _NPROCESSORS_ONLN) -C pgxn -s install-compute \
+      BUILD_TYPE=release CARGO_BUILD_FLAGS="--locked --release" NEON_CARGO_ARTIFACT_TARGET_DIR="/neon-ext-target/${PG_VERSION:?}/release"
 
 #########################################################################################
 #
