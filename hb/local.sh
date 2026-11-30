@@ -36,8 +36,9 @@ run() {
   docker_run -u 0 "${volumes[@]}" "$image" chown "$(docker_run "$image" id -u):$(docker_run "$image" id -g)" \
     "$target" "$registry" "$pg_build" "$pg_install" "$venvs" "$test_output"
   # Postgres's build tree is also the repository's build/: libs/walproposer's build.rs links the walproposer-lib that
-  # the Makefile builds in BUILD_DIR, and looks for it in <repository>/build/walproposer-lib only
-  docker_run --init --memory "${HB_LOCAL_MEMORY:-7g}" -w /src -v "$here:/src" "${volumes[@]}" -v "hb-neon-pg-build:/src/build" \
+  # the Makefile builds in BUILD_DIR, and looks for it in <repository>/build/walproposer-lib only. It is /build too: the
+  # pg_regress tests find pg_regress and its libraries beside the install tree (<POSTGRES_DISTRIB_DIR>/../build)
+  docker_run --init --memory "${HB_LOCAL_MEMORY:-7g}" -w /src -v "$here:/src" "${volumes[@]}" -v "hb-neon-pg-build:/src/build" -v "hb-neon-pg-build:/build" \
     -e POSTGRES_INSTALL_DIR="$pg_install" -e CARGO_TARGET_DIR="$target" \
     -e CARGO_BUILD_JOBS="${HB_LOCAL_JOBS:-4}" -e CARGO_INCREMENTAL=1 \
     "$image" bash -c "git config --global --add safe.directory '*' && $1"
