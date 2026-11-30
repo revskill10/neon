@@ -60,6 +60,15 @@ assert "./pageserver_config:/data/.neon/" not in text, "the pageserver's data is
 open(p, "w", encoding="utf-8", newline="\n").write(text)
 EOF
 [ $? = 0 ] || exit 1
+# compute.sh adds pgx_ulid to shared_preload_libraries; our compute does not ship it (Postgres would not start)
+python - compute_wrapper/shell/compute.sh <<'EOF'
+import sys
+p = sys.argv[1]; lines = open(p, encoding="utf-8").read().split("\n")
+kept = [l for l in lines if "${ulid_extension}|" not in l]
+assert len(kept) == len(lines) - 1, "compute.sh's pgx_ulid line not found once"
+open(p, "w", encoding="utf-8", newline="\n").write("\n".join(kept))
+EOF
+[ $? = 0 ] || exit 1
 # The compose file names its images REPOSITORY/neon:TAG and REPOSITORY/compute-node-v<pg>:TAG
 docker tag "$storage" hb-local/neon:search && docker tag "$compute" "hb-local/compute-node-v$pg:search" || exit 1
 compose() { REPOSITORY=hb-local TAG=search PG_VERSION="$pg" docker compose -p "$project" "$@"; }
