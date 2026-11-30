@@ -60,8 +60,8 @@ case "$command" in
   check)   run "cargo check --locked $(crates "$@")" ;;
   test)    run "cargo test --locked $(crates "$@")" ;;
   clippy)  run "cargo clippy --locked $(crates "$@") -- -D warnings" ;;
-  # HB_PG (default 17) is the Postgres the tests run at; at 19 it builds 18 too (walproposer-lib builds against 18)
-  pytest)  pv=${HB_PG:-17}; vs=v17; [ "$pv" = 17 ] || vs="v17 v18 v$pv"
+  # HB_PG (default 17) is the Postgres the tests run at; 18 is always built too (walproposer-lib builds against it on Peat)
+  pytest)  pv=${HB_PG:-17}; vs="v17 v18"; [ "$pv" = 17 ] || vs="v17 v18 v$pv"
            run "make -s -j${HB_LOCAL_JOBS:-4} BUILD_DIR=$pg_build POSTGRES_INSTALL_DIR=$pg_install POSTGRES_VERSIONS='$vs' NEON_CARGO_ARTIFACT_TARGET_DIR=$target/debug CARGO_BUILD_FLAGS='--locked --features testing' all && ls -lt --time-style=full-iso \$($pg_install/v$pv/bin/pg_config --pkglibdir)/neon.so pgxn/neon/*.c | head -3 && poetry install --no-root -q && NEON_BIN=$target/debug POSTGRES_DISTRIB_DIR=$pg_install DEFAULT_PG_VERSION=$pv BUILD_TYPE=debug TEST_OUTPUT=$test_output poetry run pytest $*" ;;
   # From the commit itself, not the working tree: a Windows checkout's line endings break the build's shell scripts, and
   # Postgres is the commit vendor/postgres-v17 names (git archive leaves submodules out)
