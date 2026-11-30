@@ -146,3 +146,54 @@ replica catches up. 17 keeps its stricter check (the backend waits for replay).
 
 Not run yet for gate 4: the rest of Neon's suite on 19 (only these nine files), our nine Docker failure tests on the
 platform's images, branching at an LSN through the platform, restarts under load.
+
+### Gate 4, part 2: 23 more of Neon's test files on Postgres 19, 2026-11-30
+
+`HB_PG=19 hb/local.sh pytest` (debug build): test_pg_regress, test_physical_replication,
+test_physical_and_logical_replicaiton, test_replica_promotes, test_unlogged, test_unlogged_build, test_gin_redo,
+test_vm_reconstructed, test_vm_truncate, test_fsm_truncate, test_clog_truncate, test_freeze, test_import_pgdata,
+test_compaction, test_layer_eviction, test_lfc_prefetch, test_lfc_prewarm, test_lfc_resize, test_wal_restore,
+test_walredo_not_left_behind_on_detach, test_subscriber_branching, test_subscriber_restart, test_large_schema,
+test_ddl_forwarding (those that exist).
+
+| Run | Result |
+|---|---|
+| All 23 files | 66 passed, 17 failed, 18 skipped, 2 xfailed, 47 min |
+| The two files that failed, after their fixes | test_lfc_prewarm and test_pg_regress: 20 passed, 0 failed, 2 skipped, 1 h 34 min |
+
+The 17 failures had two causes:
+
+- **12 in test_pg_regress (ours):** the harness did not mount Postgres's build tree at `/build`, where these tests
+  look for pg_regress (`<install>/../build`). Fixed in hb/local.sh (d9b6901ab). After it, pg_regress, isolation and
+  sql_regress pass on 19, in all four variants each.
+- **5 in test_lfc_prewarm (Peat's), the third Postgres 19 bug:** on 19, a TupleDesc built by hand must be finalized
+  (`TupleDescFinalize`) before use. Neon's two hand-built descriptors were not, so the first `neon.get_prewarm_info()`
+  call aborted its backend: `Assert("tupdesc->firstNonCachedOffsetAttr >= 0")`, execTuples.c. With
+  restart_after_crash off, the compute then stopped. Fixed in 300bed393: `neon_pgversioncompat.h` makes
+  TupleDescFinalize a no-op before 19, and both places call it on every version.
+
+### Gate 3, part 2: pg_search's index-build PANIC on a whole Neon at Postgres 19, 2026-11-30
+
+`hb/neon-search-crash.sh storage-neon:5665fdfea compute-neon-v19:810f8bc54 19` runs Neon's own docker-compose (MinIO,
+a pageserver, three safekeepers, the broker, one compute) from our images, SQL only: Postgres 19.0, pg_search 0.27.2
+with our WAL-per-page patch, shared_buffers 128MB. The compute's log is searched for "evicted with zero LSN" after
+every step.
+
+| Step | Result |
+|---|---|
+| An index over 1,000,000 rows (bigger than shared_buffers), built with parallel workers | ok, no PANIC |
+| 300 indexes built on empty tables, each caught by checkpoints | ok |
+| The big index searched after the compute restarts (its pages read back from the pageserver) | ok |
+| A small index written and searched after the restart | ok |
+
+Exit 0; every container and volume removed. The script changes Neon's compose file in three ways before running it:
+- **Nothing reachable from outside:** no published ports, and the storage key is generated for each run. The
+  compose file publishes every port on all interfaces and uses one fixed, public value for MinIO and S3. The script
+  refuses to start if either is left.
+- **The pageserver's data in its own container:** on Docker Desktop the mounted config directory sits on the Windows
+  drive, where the rename of a new layer fails. Only the two config files are mounted, read-only.
+- **No pgx_ulid preload:** compute.sh adds it, and our compute does not ship it.
+
+Still to do: run the same steps on a compute without the pg_search patch, as a control that the PANIC still happens
+on 19 there (the 17 run showed it), and build the compute image again at this branch's head (the one tested is
+810f8bc54; the replica and TupleDesc fixes are compute-side too).
