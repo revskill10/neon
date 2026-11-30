@@ -87,7 +87,7 @@ check() { # check <step> <command output> <expected>
   elif [ "$2" != "$3" ]; then echo "FAIL $1: got '$2', expected '$3'"; failed=1
   else echo "ok $1"; fi
 }
-echo "Postgres $(psql_c 'SHOW server_version'), pg_search $(psql_c "CREATE EXTENSION IF NOT EXISTS pg_search; SELECT extversion FROM pg_extension WHERE extname = 'pg_search'"), shared_buffers $(psql_c 'SHOW shared_buffers')"
+echo "Postgres $(psql_c 'SHOW server_version'), pg_search $(psql_c "CREATE EXTENSION IF NOT EXISTS pg_search CASCADE; SELECT extversion FROM pg_extension WHERE extname = 'pg_search'"), shared_buffers $(psql_c 'SHOW shared_buffers')"
 
 # 1. One index built over a table bigger than shared_buffers, with its parallel workers
 psql_c "CREATE TABLE big (id int PRIMARY KEY, body text);
