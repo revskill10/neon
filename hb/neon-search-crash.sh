@@ -46,9 +46,17 @@ for line in open(p, encoding="utf-8").read().split("\n"):
         skip = False
     if stripped == "ports:": skip = True; continue
     for name in names: line = line.replace(name + known, name + "=" + key)
+    # The pageserver's data in the container, its two config files mounted read-only: the compose file mounts its
+    # config directory as the whole data directory, and on Docker Desktop that is the Windows drive (9p), where the
+    # pageserver's rename of a new layer fails ("could not flush frozen layer"), so no timeline is ever written
+    if stripped == "- ./pageserver_config:/data/.neon/":
+        indent = line[: len(line) - len(line.lstrip())]
+        out += [indent + "- ./pageserver_config/" + f + ":/data/.neon/" + f + ":ro" for f in ("pageserver.toml", "identity.toml")]
+        continue
     out.append(line)
 text = "\n".join(out)
 assert "ports:" not in text and known not in text, "a published port or the fixed value is left"
+assert "./pageserver_config:/data/.neon/" not in text, "the pageserver's data is still the mounted directory"
 open(p, "w", encoding="utf-8", newline="\n").write(text)
 EOF
 [ $? = 0 ] || exit 1
