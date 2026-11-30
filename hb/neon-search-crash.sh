@@ -39,7 +39,7 @@ services="minio minio_create_buckets pageserver safekeeper1 safekeeper2 safekeep
 compose up -d --build $services >/dev/null 2>&1 || { compose up -d --build $services 2>&1 | tail -20; exit 1; }
 psql_c() { docker exec "$project-compute1-1" psql -h localhost -p 55433 -U cloud_admin -d postgres -v ON_ERROR_STOP=1 -qAt -c "$1" 2>&1; }
 ready() { for _ in $(seq 1 300); do [ "$(psql_c 'SELECT 1')" = 1 ] && return 0; sleep 2; done; return 1; }
-ready || { echo "FAIL start: the compute never answered"; compose logs --tail 40 compute1; exit 1; }
+ready || { echo "FAIL start: the compute never answered"; compose logs compute1 2>&1 | grep -a -E "ERROR|FATAL|PANIC|error|panicked" | grep -v ExportError | head -20 | cut -c1-300; exit 1; }
 failed=0
 panics() { compose logs compute1 2>&1 | grep -c "evicted with zero LSN"; }
 check() { # check <step> <command output> <expected>
