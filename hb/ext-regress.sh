@@ -1,7 +1,7 @@
 #!/bin/bash
 # An extension's own SQL regression tests against Postgres from a compute image, as pg_regress runs them: psql with
 # -X -a -q, the tests in their REGRESS order in one database, C locale, PGTZ=PST8PDT, PGDATESTYLE "Postgres, MDY" and
-# PGINTERVALSTYLE postgres_verbose (pg_regress's own environment);
+# intervalstyle postgres_verbose (pg_regress's own environment);
 # each output compared with the extension's expected file on the host, blank lines and spacing ignored.
 #
 #   hb/ext-regress.sh <image> <tests dir with sql/ and expected/> <out dir> "<tests in order>" [options]
@@ -36,10 +36,13 @@ for e in ${LOAD:-}; do docker exec "$N" psql -X -q -h localhost -U postgres -d r
 docker exec "$N" mkdir -p /tmp/rg
 # The whole tests directory: sql/ and what the tests read beside it (data/, common/ …)
 docker cp "$R/." "$N:/tmp/rg/"
+# pg_regress makes results/ beside the tests before running them (pgvector's copy test writes there)
+docker exec "$N" mkdir -p /tmp/rg/results
 opts="-X -a -q${VERBOSITY:+ -v VERBOSITY=$VERBOSITY}"
-pgoptions=${QUIET_NOTICES:+-c client_min_messages=warning}
+# pg_regress sets the interval style through PGOPTIONS (libpq reads no PGINTERVALSTYLE)
+pgoptions="-c intervalstyle=postgres_verbose${QUIET_NOTICES:+ -c client_min_messages=warning}"
 for t in $TESTS; do
-  docker exec -w /tmp/rg -e "PGOPTIONS=$pgoptions" -e PGTZ=PST8PDT -e "PGDATESTYLE=Postgres, MDY" -e PGINTERVALSTYLE=postgres_verbose -e LC_MESSAGES=C "$N" \
+  docker exec -w /tmp/rg -e "PGOPTIONS=$pgoptions" -e PGTZ=PST8PDT -e "PGDATESTYLE=Postgres, MDY" -e LC_MESSAGES=C "$N" \
     sh -c "psql $opts -h localhost -U postgres -d regression < sql/$t.sql 2>&1" > "$O/results/$t.out" 2>&1
 done
 docker rm -f "$N" >/dev/null
