@@ -117,3 +117,32 @@ named (`InitPlan expr_1`, `minmax_1`, `array_1`), `count(<NOT NULL column>)` and
 `count(*)` (so ParadeDB's aggregate scan is now taken where 18 fell back, `issue_3196`), and `Replaces:` lines.
 Upstream's own 19 run (`cargo pgrx regress pg19 --auto`, test-pg_search.yml) rewrites expected files the same way.
 Still to do for gate 3: the 1M-row and 300-builds PANIC tests on a real Neon compute (they need the storage image).
+
+### Gate 4, part 1: Neon's own tests on Postgres 19, 2026-11-30
+
+`HB_PG=19 hb/local.sh pytest` (debug build: Postgres's assertions on), nine files: test_branching, test_pageserver_restart,
+test_hot_standby, test_next_xid, test_vm_bits, test_subxacts, test_lsn_mapping, test_replica_start, test_crafted_wal_end.
+
+| Run | Result |
+|---|---|
+| Peat's 19 as it is | branching and pageserver restart errored: every WAL redo aborted (5,515 assertion failures) |
+| With the WAL redo fix (5476032ce) | 47 passed, 4 failed (all hot standby), 2 skipped (chaos tests marked skip), 27 min |
+| With the replica fix too (b75a89bfc): hot_standby, replica_start, readonly_node | 21 passed, 1 failed (the deadlock test, below) |
+| The deadlock test made to prove no deadlock on 19 (b962a97cd) | passed on 19 (35 s) and on 17 (36 s) |
+
+The two bugs, both Peat's (its CI runs release builds, where these assertions are compiled out), fixed here:
+
+1. **The WAL redo process's fake shared memory** (`pgxn/neon_walredo/walredoproc.c`): malloc'd, 16-byte aligned, where
+   19 aligns every shared allocation to a cache line from the segment's base and asserts it. Now page-aligned
+   (`posix_memalign`), as a real segment is.
+2. **A replica's replay of Neon's heap records** (`pgxn/neon_rmgr/neon_rmgr.c`): `visibilitymap_clear` locks the VM page
+   itself up to 18; on 19 the caller must hold it exclusively. Its six calls now go through one wrapper that locks on 19.
+   In a release build this is a real race: replay changed a VM page that queries can read at the same time.
+
+The deadlock test (#9955, ours): on 19, redo has started its own read of the page when the test pauses it inside the
+record, so the backend waits for redo's IO (`Neon/PS_ReadIO`) instead of for replay; both are the backend waiting on
+redo. The test now proves the property itself on every version: once redo goes on, the query ends within 120 s and the
+replica catches up. 17 keeps its stricter check (the backend waits for replay).
+
+Not run yet for gate 4: the rest of Neon's suite on 19 (only these nine files), our nine Docker failure tests on the
+platform's images, branching at an LSN through the platform, restarts under load.
