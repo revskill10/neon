@@ -17,6 +17,7 @@ from fixtures.neon_fixtures import (
     tenant_get_shards,
     wait_replica_caughtup,
 )
+from fixtures.pg_version import PgVersion
 from fixtures.utils import USE_LFC, wait_until
 
 
@@ -378,6 +379,9 @@ def test_replica_query_race(neon_simple_env: NeonEnv):
 # page and before it reads the page. Without the fix the backend's query ends with a statement timeout.
 PS_NBLOCKS = "ps::handle-pagerequest-message::nblocks"
 REPLAY_WAIT = "RecoveryWalStream"  # XLogWaitForReplayOf's wait event
+# From 19, redo has started its read of the page (it holds the page's IO) when the test pauses it inside the record,
+# so the backend waits for that IO to finish: it waits on redo, as with REPLAY_WAIT, and redo never waits on it
+REDO_IO_WAIT = "Neon/PS_ReadIO"
 
 
 class _Query(threading.Thread):
@@ -444,12 +448,12 @@ def _session(ep, *statements: str):
     return conn, cur, cur.fetchone()[0]
 
 
-def _run_until_done_or_waiting(mon, query: _Query, pid: int):
-    """Starts the query; returns once it ended or waits for replay (holding the IO of the page it reads)"""
+def _run_until_done_or_waiting(mon, query: _Query, pid: int, waits: tuple[str, ...] = (REPLAY_WAIT,)):
+    """Starts the query; returns once it ended or waits on redo (one of waits: for replay, or for redo's IO)"""
     query.start()
 
     def done_or_waiting():
-        assert not query.is_alive() or _scalar(mon, f"EXECUTE wait_event_of({pid})") == REPLAY_WAIT
+        assert not query.is_alive() or _scalar(mon, f"EXECUTE wait_event_of({pid})") in waits
 
     wait_until(done_or_waiting, timeout=60)
 
@@ -554,10 +558,14 @@ def test_replica_redo_of_lfc_page_no_deadlock(neon_simple_env: NeonEnv):
 
         wait_until(lfc_off)
         query = _Query(rcur, "EXECUTE q(1)")
-        _run_until_done_or_waiting(mon, query, rpid)
+        waits = (REPLAY_WAIT,) if env.pg_version < PgVersion.V19 else (REPLAY_WAIT, REDO_IO_WAIT)
+        _run_until_done_or_waiting(mon, query, rpid, waits)
     finally:
         ps_http.configure_failpoints((PS_NBLOCKS, "off"))
+    # No deadlock: once redo goes on, the backend's read ends and redo replays the record. A backend and redo waiting
+    # on each other would leave the query running here (and redo stuck: the replica never catching up, below)
     query.join(120)
+    assert not query.is_alive(), "the replica's query never ended after redo went on: the backend and redo deadlocked"
 
     assert query.error is None, f"the replica's query failed: {query.error}"
     assert query.rows is not None and query.rows[0][0] in (0, 1)
