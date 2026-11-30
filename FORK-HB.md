@@ -225,3 +225,27 @@ investigate on its own.
 
 Still to do for gate 4: pgvector and Postgres contrib checks on 19; the v19 compute and storage images published by
 digest.
+
+### Gate 4, part 4: every company extension's own tests on Postgres 19, 2026-12-01
+
+`hb/pg19-ext-checks.sh compute-neon-v19:43e9d56e6`: each extension saas-poc's company databases create
+(packages/db/src/company-extensions.ts) run through its own SQL regression tests as pg_regress runs them
+(hb/ext-regress.sh): the test list as GNU make evaluates it with the image's build flags, the module's --temp-config,
+pg_regress's environment (PST8PDT, Postgres/MDY, intervalstyle postgres_verbose), results/ made.
+
+| Extension | Tests from | Result |
+|---|---|---|
+| pg_stat_statements | vendor/postgres-v19 contrib | 16 of 16 |
+| pg_trgm | same | 4 of 4 |
+| pgcrypto | same (with zlib: pgp-compression) | 25 of 25 |
+| uuid-ossp | same | 1 of 1 |
+| btree_gin | same | 30 of 30 |
+| hstore | same | 2 of 2 |
+| pgvector 0.8.7 | the image's pgvector-src stage, our patches applied | 14 of 14 |
+| pg_search (hb/pg19) | ParadeDB's pg_regress | 447 of 488: the 40 EXPLAIN-text differences of gate 3, and verify_bm25_index |
+
+verify_bm25_index is timing-dependent: it asserts `COUNT(*) >= 4` segments after four small inserts, and in the whole
+suite background merging sometimes combines them first. Run alone it passed three times in three, every
+`pdb.verify_index` check true.
+
+Still to do for gate 4: the v19 compute and storage images published by digest.
