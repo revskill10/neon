@@ -13,7 +13,7 @@
 set -uo pipefail
 storage="${1:?storage image}" compute="${2:?compute image}" pg="${3:-19}"
 rows="${HB_ROWS:-1000000}" builds="${HB_BUILDS:-300}"
-here="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 work="${HB_WORK:-D:/tmp/hb-neon-search}"; project=hb-neon-search
 export MSYS_NO_PATHCONV=1
 # The compose files from the commit, not the working tree: a Windows checkout's line endings break compute.sh
