@@ -17,7 +17,7 @@ here="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 work="${HB_WORK:-D:/tmp/hb-neon-search}"; project=hb-neon-search
 export MSYS_NO_PATHCONV=1
 # The compose files from the commit, not the working tree: a Windows checkout's line endings break compute.sh
-rm -rf "$work" && mkdir -p "$work" && git -C "$here" -c core.autocrlf=false archive HEAD docker-compose | tar -x -C "$work"
+rm -rf "$work" && mkdir -p "$work" && git -C "$here" -c core.autocrlf=false archive HEAD docker-compose | tar -x -C "$work" && [ -f "$work/docker-compose/docker-compose.yml" ] || { echo "FAIL setup: could not make $work afresh"; exit 1; }
 cd "$work/docker-compose"
 # The compute's settings: production's shared_buffers (128MB: the big build outgrows it), and only the libraries our
 # compute ships (Neon's test list preloads pg_cron and timescaledb)
