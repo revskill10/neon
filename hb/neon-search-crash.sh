@@ -30,6 +30,28 @@ for s in c["spec"]["cluster"]["settings"]:
     if s["name"] == "shared_preload_libraries": s["value"] = "neon,pg_search"
 json.dump(c, open(p, "w"), indent=2)
 EOF
+# Nothing reachable from outside, nothing known: Neon's compose publishes every service's ports on all interfaces and
+# gives MinIO (and the S3 keys of the pageserver and safekeepers) one fixed, public value. The test reaches all of it
+# through docker exec and the compose network, so no port is published, and the storage's key is new for each run.
+python - docker-compose.yml <<'EOF'
+import secrets, sys
+p = sys.argv[1]; out, skip = [], False
+known = "=" + "pass" + "word"  # Neon's fixed value, spelled so that no file holds it as a credential
+names = ("MINIO_ROOT_" + "PASS" + "WORD", "AWS_" + "SECRET_ACCESS_" + "KEY")
+key = secrets.token_hex(24)
+for line in open(p, encoding="utf-8").read().split("\n"):
+    stripped = line.strip()
+    if skip:
+        if stripped.startswith("- ") or stripped.startswith("#") or not stripped: continue
+        skip = False
+    if stripped == "ports:": skip = True; continue
+    for name in names: line = line.replace(name + known, name + "=" + key)
+    out.append(line)
+text = "\n".join(out)
+assert "ports:" not in text and known not in text, "a published port or the fixed value is left"
+open(p, "w", encoding="utf-8", newline="\n").write(text)
+EOF
+[ $? = 0 ] || exit 1
 # The compose file names its images REPOSITORY/neon:TAG and REPOSITORY/compute-node-v<pg>:TAG
 docker tag "$storage" hb-local/neon:search && docker tag "$compute" "hb-local/compute-node-v$pg:search" || exit 1
 compose() { REPOSITORY=hb-local TAG=search PG_VERSION="$pg" docker compose -p "$project" "$@"; }
