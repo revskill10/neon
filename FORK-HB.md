@@ -249,3 +249,16 @@ suite background merging sometimes combines them first. Run alone it passed thre
 `pdb.verify_index` check true.
 
 Still to do for gate 4: the v19 compute and storage images published by digest.
+
+### Gate 4, part 5: the Postgres 19 images, published 2026-12-01
+
+Built locally from 637e35e0c (`hb/local.sh compute v19`, `hb/local.sh storage`), checked (Postgres 19.0 with neon,
+pg_search and vector; every storage binary reports 637e35e0c; Postgres 19 for WAL redo present) and pushed:
+
+| Image | Digest |
+|---|---|
+| `ghcr.io/revskill10/compute-node-v19:637e35e0c` | `sha256:ffa0f1b87ba5b55d8c183324a014e1314807d8909033b2cc8d6e01f9ce245cfe` |
+| `ghcr.io/revskill10/neon:637e35e0c-pg19` (storage) | `sha256:e0f71eed2c72b6a617a1684931fcc75ff33533065e43e8ae05c023ea07a3c0ee` |
+
+Gate 4 is done. The platform still pins the Postgres 17 images; moving companies to 19 is saas-poc's own step (its
+platform-on-19 work), with its wiring and upgrade suites.
