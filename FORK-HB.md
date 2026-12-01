@@ -262,3 +262,45 @@ pg_search and vector; every storage binary reports 637e35e0c; Postgres 19 for WA
 
 Gate 4 is done. The platform still pins the Postgres 17 images; moving companies to 19 is saas-poc's own step (its
 platform-on-19 work), with its wiring and upgrade suites.
+
+### Gate 4, part 6: a replica's index page differs from the primary's, by design, 2026-12-01
+
+saas-poc's Docker test of BM25 search on Neon (`apps/company-worker/tests/neon-search.docker.test.ts`, on the published 19
+images, tag 637e35e0c) read every block of an index built after a read replica started streaming, on the primary and on the
+replica, at one WAL position (the replica replayed to the primary's `pg_current_wal_lsn()`). On 17 they are equal (the
+replica restarts past the build and reads the pageserver's pages). On 19 exactly 1 of 379 blocks differs, block 4, in the
+same way on every run: the page LSN (bytes 4 and 5), `pd_lower` (0x18 on the primary, 0x1c on the replica) and byte 24
+(00 on the primary, 01 on the replica); every other byte is the same.
+
+**Cause, from the WAL, not from guessing.** `pg_waldump -R 1663/16494/303176` over the primary's safekeeper segment
+(000000010000000000000079; 793 records on the index) shows block 4 written by three full-page images only: the zeroed page
+at 0/79B15118, the initialised page at 0/79B15150 and the final image of `log_newpage_range` at 0/79B27210 (pd_lsn 0x79b2b820,
+pd_lower 0x18, flag 0: this is the primary's page today). The next record is `custom137` (pg_search's `INIT_INDEX`,
+0/79B2FEA8 to 0/79B2FED8, `emit_init_record`), and the replica's page LSN is 0x79b2fed8, the end of that record. Its redo
+(`storage/src/postgres/storage/custom_rmgr.rs`, `taint_replicated_index`, run only in standby mode) reads the `taint_block`
+the record names and sets `StandbyTaintData.tainted = 1` on it with `MetaPage::taint`: one more u32 in the page contents
+(`pd_lower` + 4, byte 24 = 1), the page's LSN set to the record's end. The doc comment on `StandbyTaintData`
+(`metadata.rs`) says so: the primary writes the taint page once and a standby's replay sets the flag, so the flag is "never
+overwritten by a later page image from the primary and never compared by `wal_consistency_checking`". It is ParadeDB 0.27's
+promotion gate: an index replicated to a server that is then promoted refuses every query until `REINDEX`
+(`blocked_after_promotion`, "failover is supported on ParadeDB Enterprise"). Nothing else touches block 4 after the images.
+
+So the fault is **not** in our WAL-per-page patch (every page the build wrote reached the replica as the primary wrote it:
+378 of 379 blocks equal, and the last in everything but the flag), **not** in Neon's 19 replay (it replays the custom record
+as Postgres does), and not a bug of pg_search 0.27 on 19: it is the intended behaviour of 0.27 on a standby that replays in
+place. The replica restarts past INIT_INDEX on 17 and so never runs it.
+
+**Answers.** On the live replica, a `|||` search and `paradedb.score` on the tables are refused with the Community error on
+19 as on 17 (a standby read gate, separate from the taint), so there are no replica answers to differ from the primary's. What
+19 changes is a `count(*)` of a small table: the planner takes a plain Seq Scan (the ParadeDB aggregate scan is not used), so
+it is served, with the primary's count. 17 refused it.
+
+**What this means.** A replica of ours is never promoted in place (Neon failover starts a primary compute from the
+pageserver and safekeepers, which hold no taint: expected, not yet tested; ROADMAP section 33, item 2 must test it, with a
+BM25 index built and queried on the promoted compute). The taint is the only divergence.
+
+**Fix and its test.** None in the fork: the behaviour is upstream's design and the standby read gate stays. The test is
+saas-poc's: the pages comparison now accepts exactly one differing block whose differing bytes are only the page LSN
+(0 to 7), `pd_lower` (12) and the flag (24, 0 on the primary and 1 on the replica), and fails on any other block or byte.
+Still to prove before a company's replica is used for anything on 19: a failover test on Neon (stop the primary, start a new
+primary compute from the same timeline, build and query a BM25 index on it, no taint).
